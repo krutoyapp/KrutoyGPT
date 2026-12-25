@@ -55,6 +55,20 @@ textarea{width:100%;border:0;outline:0;resize:none;font:inherit;padding:6px 10px
 <div id="root">Загрузка…</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script>
+/* ↓↓↓ ВСТАВЬ СЮДА СВОЙ firebaseConfig (замени весь этот блок) ↓↓↓ */
+const firebaseConfig = {
+  apiKey: "AIzaSyAwVlZxwVIZ8OKY6IdHI68CIjnl7v_QSxY",
+  authDomain: "krutoygpt-5c684.firebaseapp.com",
+  projectId: "krutoygpt-5c684",
+  storageBucket: "krutoygpt-5c684.firebasestorage.app",
+  messagingSenderId: "301279112020",
+  appId: "1:301279112020:web:8648b6bc090ef6437876c1"
+};
+/* ↑↑↑ ДО СЮДА ↑↑↑ */
+</script>
 <script>
 const {useState,useEffect,useRef}=React, h=React.createElement;
 const KEY='krutoygpt-chats';
@@ -310,7 +324,30 @@ function App(){
           busy?h('button',{className:'send',onClick:()=>stop.current&&stop.current.abort()},'Стоп'):
             h('button',{className:'send',disabled:(!ai&&!mine)||(!text.trim()&&!photo),onClick:send},'Отправить')))));
 }
-ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+let auth=null;
+if(window.firebase&&firebaseConfig.apiKey){firebase.initializeApp(firebaseConfig);auth=firebase.auth()}
+const ERRORS={'auth/invalid-email':'Проверь почту.','auth/weak-password':'Пароль должен быть не короче 6 символов.',
+  'auth/email-already-in-use':'Эта почта уже зарегистрирована, нажми «Войти».','auth/invalid-credential':'Неверная почта или пароль.'};
+function Gate(){
+  const [user,setUser]=useState(undefined);
+  const [mail,setMail]=useState(''), [pass,setPass]=useState(''), [err,setErr]=useState('');
+  useEffect(()=>{if(auth)return auth.onAuthStateChanged(setUser)},[]);
+  if(!auth)return h(App); // пока config не вставлен, работаем без входа
+  const run=name=>auth[name](mail.trim(),pass).then(()=>{setErr('');setPass('')}).catch(e=>setErr(ERRORS[e.code]||'Ошибка: '+e.code));
+  if(user===undefined)return h('p',null,'Загрузка…');
+  if(user)return h(React.Fragment,null,h(App),
+    h('button',{className:'chip',style:{position:'fixed',top:'calc(10px + env(safe-area-inset-top,0px))',right:10},onClick:()=>auth.signOut()},'Выйти'));
+  const field=(type,value,set,label)=>h('input',{type,value,placeholder:label,'aria-label':label,onChange:e=>set(e.target.value),
+    style:{display:'block',width:'100%',font:'inherit',padding:12,marginBottom:10,borderRadius:12,border:'1px solid #ccc'}});
+  return h('div',{style:{maxWidth:340,margin:'15vh auto',padding:16}},
+    h('h1',null,'KrutoyGPT'),
+    field('email',mail,setMail,'Почта'),
+    field('password',pass,setPass,'Пароль (от 6 символов)'),
+    h('button',{className:'send',onClick:()=>run('signInWithEmailAndPassword')},'Войти'),
+    h('button',{onClick:()=>run('createUserWithEmailAndPassword')},'Регистрация'),
+    h('p',null,err));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(Gate));
 </script>
 </body>
 </html>
