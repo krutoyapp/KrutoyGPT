@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KrutoyGPT</title>
+<meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#f3f3fa;--ink:#17162b;--mute:#6d6b85;--line:#e3e2ef;--a:#4b3bff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html,body,#root{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:8px 12px;border-radius:10px}
+button:disabled{opacity:.4}
+.app{display:flex;height:100%}
+.side{width:270px;flex:none;background:var(--side);display:flex;flex-direction:column;padding:12px;gap:8px}
+.new{background:var(--a);color:#fff;font-weight:600}
+.list{overflow:auto;flex:1}
+.row{display:flex;border-radius:10px}
+.row.on{background:#e4e1ff}
+.row button:first-child{flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font:600 17px Unbounded,sans-serif}
+.menu{display:none}
+.feed{flex:1;overflow:auto;padding:16px}
+.col{max-width:760px;margin:0 auto}
+.hello{text-align:center;margin-top:8vh}
+.hello h1{font:600 26px Unbounded,sans-serif}
+.hello button{border:1px solid var(--line);margin:4px}
+.msg{margin:0 0 18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{margin-left:auto;width:fit-content;max-width:85%;background:#eceaff;padding:10px 15px;border-radius:18px 18px 4px 18px}
+.msg img{display:block;max-width:220px;border-radius:10px;margin-bottom:6px}
+pre{white-space:pre;overflow-x:auto;background:var(--side);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px}
+.small{font-size:13px;color:var(--mute);padding:4px 8px}
+.msg a{color:var(--a);display:block;font-size:14px}
+.box{max-width:760px;width:calc(100% - 24px);margin:0 auto 10px;border:1px solid var(--line);border-radius:22px;padding:8px;box-shadow:0 6px 24px #4b3bff18}
+textarea{width:100%;border:0;outline:0;resize:none;font:inherit;padding:6px 10px;color:var(--ink);background:transparent}
+.tools{display:flex;align-items:center;gap:6px}
+.chip{border:1px solid var(--line);font-size:14px}
+.chip.on{background:#eceaff;border-color:var(--a);color:var(--a)}
+.send{margin-left:auto;background:var(--a);color:#fff}
+.panel{position:fixed;inset:0;z-index:4;background:var(--bg);overflow:auto;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px))}
+.panel textarea{border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
+.shade{display:none}
+@media(max-width:700px){
+.side{position:fixed;top:0;bottom:0;left:0;z-index:3;padding-top:calc(12px + env(safe-area-inset-top,0px));transform:translateX(-100%);transition:transform .2s}
+.open .side{transform:none}
+.open .shade{display:block;position:fixed;inset:0;background:#0004;z-index:2}
+.menu{display:block}
+}
+</style>
+</head>
+<body>
+<div id="root">Загрузка…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+const {useState,useEffect,useRef}=React, h=React.createElement;
+const KEY='krutoygpt-chats';
+const fresh=()=>({id:Date.now()+'',title:'Новый чат',msgs:[]});
+const load=()=>{try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.length)return d}catch(e){}return[fresh()]};
+const RULES='Ты KrutoyGPT — дружелюбный ИИ-помощник на основе Claude. Отвечай на языке пользователя, понятно и по делу. Код пиши в блоках ```.';
+
+const Logo=({s})=>h('svg',{width:s,height:s,viewBox:'0 0 48 48','aria-hidden':true},
+  h('rect',{width:48,height:48,rx:15,fill:'#4b3bff'}),
+  h('path',{d:'M15 12v24M32 13L17 25l16 11',stroke:'#fff',strokeWidth:5,fill:'none',strokeLinecap:'round',strokeLinejoin:'round'}),
+  h('circle',{cx:37,cy:24,r:4,fill:'#ffd43b'}));
+
+function Copy({text}){
+  const [label,set]=useState('Копировать');
+  const copy=async()=>{
+    try{await navigator.clipboard.writeText(text);set('Скопировано')}
+    catch(e){set('Выдели текст и скопируй')}
+    setTimeout(()=>set('Копировать'),2000);
+  };
+  return h('button',{className:'small',onClick:copy},label);
+}
+
+const Text=({t})=>t.split('```').map((p,i)=>{
+  if(i%2===0)return h('span',{key:i},p);
+  const code=p.replace(/^[\w+#-]*\n/,'');
+  return h('div',{key:i},h('pre',null,code),h(Copy,{text:code}));
+});
+
+function thumb(file){
+  return new Promise((ok,no)=>{
+    const img=new Image(),url=URL.createObjectURL(file);
+    img.onload=()=>{const k=Math.min(1,320/img.width),c=document.createElement('canvas');
+      c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',.7))};
+    img.onerror=no;img.src=url;
+  });
+}
+
+const PAIRS='Как тебя зовут? = Меня зовут KrutoyGPT.\nПривет = Привет! Задай мне вопрос.\nЧто ты умеешь? = Отвечать на вопросы, которым меня научили.';
+// кусочки по 3 буквы: так сеть меньше боится опечаток
+function feats(q){
+  const all=q.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ');
+  const main=all.filter(w=>!['что','такое','такой','такая','кто'].includes(w));
+  const s=' '+(main.length?main:all).join(' ')+' ',f=new Set();
+  for(let i=0;i<s.length-2;i++)f.add(s.slice(i,i+3));
+  return[...f];
+}
+// Моя нейросеть: один слой, учится выбирать ответ по вопросу
+function askNet(question,text){
+  const pairs=text.split('\n').map(l=>{const i=l.indexOf('=');return[l.slice(0,i<0?0:i).trim(),l.slice(i+1).trim()]}).filter(p=>p[0]&&p[1]);
+  if(!pairs.length)return'Добавь строки вида: вопрос = ответ';
+  const answers=[...new Set(pairs.map(p=>p[1]))], W=new Map();
+  const data=pairs.map(([q,a])=>[feats(q),answers.indexOf(a)]);
+  data.forEach(([f])=>f.forEach(x=>{if(!W.has(x))W.set(x,new Float64Array(answers.length))}));
+  const probs=f=>{
+    const z=answers.map((a,k)=>f.reduce((s,x)=>s+(W.has(x)?W.get(x)[k]:0),0));
+    const max=Math.max(...z),e=z.map(v=>Math.exp(v-max)),sum=e.reduce((a,b)=>a+b,0);
+    return e.map(v=>v/sum);
+  };
+  for(let epoch=0;epoch<100;epoch++)data.forEach(([f,y])=>{
+    const p=probs(f);
+    f.forEach(x=>{const w=W.get(x);for(let k=0;k<p.length;k++)w[k]-=.5/f.length*(p[k]-(k===y?1:0))});
+  });
+  const f=feats(question),p=probs(f),best=p.indexOf(Math.max(...p));
+  // если вопрос мало похож на выученные, честно признаёмся
+  const like=Math.max(0,...data.filter(d=>d[1]===best).map(d=>2*d[0].filter(x=>f.includes(x)).length/(d[0].length+f.length||1)));
+  return like>=.6?answers[best]:'Я ещё не знаю ответ на этот вопрос.';
+}
+
+const toks=t=>t.toLowerCase().match(/[\p{L}\p{N}-]+|[.!?,;:]/gu)||[];
+// Сеть как в KrutoyNet: по трём словам угадывает следующее
+async function trainStory(text,progress){
+  const t=toks(text).slice(0,3000);
+  if(t.length<20)return null;
+  const vocab=[...new Set(t)], data=t.map(w=>vocab.indexOf(w)), V=vocab.length, N=3, H=48;
+  const rnd=n=>Float64Array.from({length:n},()=>(Math.random()-.5)*.2);
+  const W=Array.from({length:N*V},()=>rnd(H)), U=Array.from({length:V},()=>rnd(H)), bh=new Float64Array(H), by=new Float64Array(V);
+  const forward=ctx=>{
+    const hid=bh.map((b,j)=>Math.tanh(ctx.reduce((s,c,k)=>s+W[k*V+c][j],b)));
+    const z=U.map((u,o)=>{let s=by[o];for(let j=0;j<H;j++)s+=u[j]*hid[j];return s});
+    const max=Math.max(...z), e=z.map(x=>Math.exp(x-max)), sum=e.reduce((a,b)=>a+b,0);
+    return{hid,p:e.map(x=>x/sum)};
+  };
+  const total=Math.min(40000,t.length*150);
+  for(let step=0;step<total;step++){
+    const i=N+Math.floor(Math.random()*(data.length-N)), ctx=data.slice(i-N,i), {hid,p}=forward(ctx);
+    const lr=step<total*.7?.05:.015, dh=new Float64Array(H);
+    for(let o=0;o<V;o++){
+      const d=p[o]-(o===data[i]?1:0);by[o]-=lr*d;
+      for(let j=0;j<H;j++){dh[j]+=d*U[o][j];U[o][j]-=lr*d*hid[j]}
+    }
+    for(let j=0;j<H;j++){const g=lr*dh[j]*(1-hid[j]*hid[j]);bh[j]-=g;ctx.forEach((c,k)=>W[k*V+c][j]-=g)}
+    if(step%300===0){progress(Math.round(step/total*100));await new Promise(r=>setTimeout(r))}
+  }
+  return start=>{
+    let at=data.indexOf(vocab.indexOf(start));
+    if(at<0)at=Math.floor(Math.random()*(data.length-N));
+    const ctx=data.slice(at,at+N), out=ctx.map(c=>vocab[c]);
+    for(let n=0;n<40;n++){
+      const p=forward(ctx).p.map(x=>x*x);
+      let r=Math.random()*p.reduce((a,b)=>a+b,0), o=0;
+      while(o<V-1&&(r-=p[o])>0)o++;
+      out.push(vocab[o]);ctx.shift();ctx.push(o);
+      if(n>5&&'.!?'.includes(vocab[o]))break;
+    }
+    return out.join(' ').replace(/ ([.!?,;:])/g,'$1');
+  };
+}
+// ищем в рассказе предложение, больше всего похожее на вопрос
+function findSentence(q,text){
+  const skip=['кто','что','как','где','когда','почему','зачем','какой','какая','какое','такое','такой','такая','рассказе','расскажи','это','про'];
+  // берём большую часть слова, чтобы «интернет» не путался с «интересный»
+  const keys=toks(q).filter(w=>w.length>2&&!skip.includes(w)).map(w=>w.slice(0,Math.max(3,w.length-2)));
+  const list=(text.match(/[^.!?\n]+[.!?]*/g)||[]).map(s=>({s:s.trim(),w:toks(s)}));
+  const has=(x,k)=>x.w.some(w=>w.startsWith(k));
+  let best='', key='', score=0;
+  list.forEach((x,i)=>{
+    let points=0;
+    keys.forEach(k=>{
+      if(!has(x,k))return;
+      points+=1+1/list.filter(y=>has(y,k)).length; // редкое слово важнее
+      // предложение-определение: «Интернет — это…»
+      if(x.w[0]&&x.w[0].startsWith(k))points+=/—|–| - |это/.test(x.s)?2:.5;
+    });
+    // должна совпасть большая часть важных слов вопроса
+    if(keys.filter(k=>has(x,k)).length*2<=keys.length)points=0;
+    if(points>score){score=points;best=x.s+(list[i+1]?' '+list[i+1].s:'');key=x.w.find(w=>keys.some(k=>w.startsWith(k)))}
+  });
+  return{best,key};
+}
+
+function App(){
+  const net=useRef(null);
+  const [story,setStory]=useState(()=>{try{return localStorage.getItem('krutoygpt-story')||''}catch(e){return''}});
+  useEffect(()=>{try{localStorage.setItem('krutoygpt-story',story)}catch(e){}},[story]);
+  const mine=true; // отвечает моя сеть
+  const [teach,setTeach]=useState(false);
+  const [pairs,setPairs]=useState(()=>{try{return localStorage.getItem('krutoygpt-pairs')??PAIRS}catch(e){return PAIRS}});
+  useEffect(()=>{try{localStorage.setItem('krutoygpt-pairs',pairs)}catch(e){}},[pairs]);
+  const [chats,setChats]=useState(load);
+  const [cur,setCur]=useState(()=>chats[0].id);
+  const [text,setText]=useState('');
+  const [photo,setPhoto]=useState(null);
+  const [web,setWeb]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [open,setOpen]=useState(false);
+  const [ai,setAi]=useState(undefined);
+  const [limits,setLimits]=useState({});
+  const stop=useRef(null), photos=useRef({}), end=useRef(null);
+  const chat=chats.find(c=>c.id===cur)||chats[0];
+
+  useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(chats))}catch(e){}},[chats]);
+  useEffect(()=>{end.current&&end.current.scrollIntoView({block:'end'})},[chats,cur]);
+
+  const edit=(id,fn)=>setChats(all=>all.map(c=>c.id===id?fn(c):c));
+  const add=()=>{const c=fresh();setChats(a=>[c,...a]);setCur(c.id);setOpen(false)};
+  const remove=id=>{let rest=chats.filter(c=>c.id!==id);if(!rest.length)rest=[fresh()];setChats(rest);if(id===cur)setCur(rest[0].id)};
+
+  async function send(){
+    const q=text.trim()||(photo?'Что на этом фото?':'');
+    if(!q||busy||(!ai&&!mine))return;
+    const id=chat.id, file=photo;
+    setBusy(true);setText('');setPhoto(null);
+    let pic=null;
+    if(file){try{pic=await thumb(file);photos.current[id]=file}catch(e){}}
+    const user={role:'user',content:q,pic};
+    const history=[...chat.msgs,user];
+    if(mine){
+      let answer=askNet(q,pairs);
+      const show=content=>edit(id,c=>({...c,title:c.msgs.length?c.title:q.slice(0,32),msgs:[...history,{role:'assistant',content}]}));
+      if(story.trim()&&answer.startsWith('Я ещё не знаю')){
+        try{
+          const found=findSentence(q,story);
+          if(found.best)answer=found.best;
+        }catch(e){answer='Не получилось найти ответ: '+e.message}
+      }
+      show(answer);
+      // если сами не знаем и включена «Википедия»
+      if(web&&answer.startsWith('Я ещё не знаю')){
+        show('Ищу в Википедии…');
+        try{
+          const skip=['что','такое','такой','такая','кто','где','расскажи','про','о','об'];
+          const query=q.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(w=>w&&!skip.includes(w)).join(' ')||q;
+          const res=await fetch('https://ru.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&gsrsearch='+encodeURIComponent(query));
+          if(!res.ok)throw new Error(res.status);
+          const data=await res.json(), page=data.query&&Object.values(data.query.pages)[0];
+          if(page){
+            const short=(page.extract||'').slice(0,700);
+            edit(id,c=>({...c,msgs:[...history,{role:'assistant',content:'📖 Из Википедии, статья «'+page.title+'»:\n'+short+((page.extract||'').length>700?'…':''),sources:[{title:'Открыть статью',url:'https://ru.wikipedia.org/?curid='+page.pageid}]}]}));
+          }else show('Я ещё не знаю ответ на этот вопрос, и в Википедии ничего не нашлось.');
+        }catch(e){show('Не получилось открыть Википедию. Проверь интернет.')}
+      }
+      setBusy(false);return;
+    }
+    const reply=m=>edit(id,c=>({...c,msgs:[...history,{role:'assistant',...m}]}));
+    edit(id,c=>({...c,title:c.msgs.length?c.title:q.slice(0,32),msgs:[...history,{role:'assistant',content:'Думаю…'}]}));
+
+    let past=history.filter(m=>m.content&&!m.error).slice(-20);
+    while(past.length&&past[0].role!=='user')past=past.slice(1);
+    const input=past.map((m,i)=>({role:m.role,content:i?m.content:RULES+'\n\n'+m.content}));
+    stop.current=new AbortController();
+    const opts={cache:false,signal:stop.current.signal,onText:({text})=>reply({content:text})};
+    if(photos.current[id]&&limits.images)opts.images=[photos.current[id]];
+    if(web&&limits.webSearch)opts.webSearch=true;
+    try{
+      const r=await ai(input,opts);
+      reply({content:r.text,sources:r.sources});
+    }catch(e){
+      const why=e.code==='rate_limited'?'Слишком много запросов или кончился лимит. Подожди и попробуй снова.':
+        e.code==='not_granted'?'Нужно разрешить странице обращаться к Claude.':
+        e.name==='AbortError'||e.code==='aborted'?'Ответ остановлен.':'Не получилось ответить: '+(e.message||e.code);
+      reply({content:(e.text?e.text+'\n\n':'')+why,error:true});
+    }
+    setBusy(false);
+  }
+
+  return h('div',{className:'app'+(open?' open':'')},
+    h('nav',{className:'side'},
+      h('button',{className:'new',onClick:add},'+ Новый чат'),
+      h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
+      h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
+        h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
+        h('button',{'aria-label':'Удалить чат',disabled:busy,onClick:()=>remove(c.id)},'✕')))),
+      h('div',{className:'small'},'История хранится в этом браузере')),
+    teach&&h('div',{className:'panel'},h('div',{className:'col'},
+      h('h2',null,'Обучение'),
+      h('p',null,'Текст, на котором учиться:'),
+      h('textarea',{rows:12,value:story,'aria-label':'Текст для обучения',onChange:e=>setStory(e.target.value)}),
+      h('p',null,'Вопросы и ответы, по одному на строке: вопрос = ответ'),
+      h('textarea',{rows:6,value:pairs,'aria-label':'Вопросы и ответы',onChange:e=>setPairs(e.target.value)}),
+      h('button',{className:'send',onClick:()=>setTeach(false)},'Готово'))),
+    h('div',{className:'shade',onClick:()=>setOpen(false)}),
+    h('main',{className:'main'},
+      h('header',null,h('button',{className:'menu','aria-label':'Меню',onClick:()=>setOpen(true)},'☰'),h(Logo,{s:32}),'KrutoyGPT'),
+      h('div',{className:'feed'},h('div',{className:'col'},
+        !mine&&ai===null&&h('p',{className:'msg'},'ИИ здесь недоступен. Открой опубликованную страницу внутри Claude, войдя в свой аккаунт.'),
+        !chat.msgs.length&&h('div',{className:'hello'},h(Logo,{s:72}),h('h1',null,'Чем помочь?'),
+          ['Как тебя зовут?','Что ты умеешь?','Привет'].map(x=>h('button',{key:x,onClick:()=>setText(x)},x))),
+        chat.msgs.map((m,i)=>h('div',{key:i,className:'msg '+m.role},
+          m.pic&&h('img',{src:m.pic,alt:'Фото'}),
+          h(Text,{t:m.content}),
+          (m.sources||[]).filter(s=>/^https?:/.test(s.url)).map(s=>h('a',{key:s.url,href:s.url,target:'_blank',rel:'noopener'},s.title||s.url)),
+          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content})))),
+        h('div',{ref:end}))),
+      h('div',{className:'box'},
+        h('textarea',{rows:2,value:text,placeholder:'Напиши сообщение…','aria-label':'Сообщение',
+          onChange:e=>setText(e.target.value),
+          onKeyDown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}),
+        h('div',{className:'tools'},
+          !mine&&limits.images&&h('label',{className:'chip',style:{padding:'8px 12px',borderRadius:10,cursor:'pointer'}},photo?'Фото выбрано ✓':'📷 Фото',
+            h('input',{type:'file',accept:'image/*',hidden:true,onChange:e=>{setPhoto(e.target.files[0]||null);e.target.value=''}})),
+          h('button',{className:'chip'+(web?' on':''),'aria-pressed':web,onClick:()=>setWeb(!web)},'📖 Википедия'),
+          busy?h('button',{className:'send',onClick:()=>stop.current&&stop.current.abort()},'Стоп'):
+            h('button',{className:'send',disabled:(!ai&&!mine)||(!text.trim()&&!photo),onClick:send},'Отправить')))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script>
+</body>
+</html>
