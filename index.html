@@ -57,6 +57,7 @@ textarea{width:100%;border:0;outline:0;resize:none;font:inherit;padding:6px 10px
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
 /* ↓↓↓ ВСТАВЬ СЮДА СВОЙ firebaseConfig (замени весь этот блок) ↓↓↓ */
 const firebaseConfig = {
@@ -200,7 +201,12 @@ function findSentence(q,text){
   return{best,key};
 }
 
+const OWNER='yQDSmndVTweRcXi4lZL1daFEybu1'; // только этот аккаунт может обучать
+const knowledge=()=>firebase.firestore().doc('knowledge/main');
+
 function App(){
+  const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
+  const [saving,setSaving]=useState(false);
   const net=useRef(null);
   const [story,setStory]=useState(()=>{try{return localStorage.getItem('krutoygpt-story')||''}catch(e){return''}});
   useEffect(()=>{try{localStorage.setItem('krutoygpt-story',story)}catch(e){}},[story]);
@@ -219,6 +225,18 @@ function App(){
   const [limits,setLimits]=useState({});
   const stop=useRef(null), photos=useRef({}), end=useRef(null);
   const chat=chats.find(c=>c.id===cur)||chats[0];
+  useEffect(()=>{
+    if(!auth)return;
+    return knowledge().onSnapshot(doc=>{
+      if(doc.exists){setStory(doc.data().story||'');setPairs(doc.data().pairs||'')}
+    },e=>alert('Не удалось загрузить знания: '+e.code));
+  },[]);
+  const saveKnowledge=async()=>{
+    setSaving(true);
+    try{await knowledge().set({story,pairs});setTeach(false)}
+    catch(e){alert('Не удалось сохранить: '+e.code)}
+    setSaving(false);
+  };
 
   useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(chats))}catch(e){}},[chats]);
   useEffect(()=>{end.current&&end.current.scrollIntoView({block:'end'})},[chats,cur]);
@@ -288,7 +306,7 @@ function App(){
   return h('div',{className:'app'+(open?' open':'')},
     h('nav',{className:'side'},
       h('button',{className:'new',onClick:add},'+ Новый чат'),
-      h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
+      canTeach&&h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
       h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
         h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
         h('button',{'aria-label':'Удалить чат',disabled:busy,onClick:()=>remove(c.id)},'✕')))),
@@ -299,7 +317,7 @@ function App(){
       h('textarea',{rows:12,value:story,'aria-label':'Текст для обучения',onChange:e=>setStory(e.target.value)}),
       h('p',null,'Вопросы и ответы, по одному на строке: вопрос = ответ'),
       h('textarea',{rows:6,value:pairs,'aria-label':'Вопросы и ответы',onChange:e=>setPairs(e.target.value)}),
-      h('button',{className:'send',onClick:()=>setTeach(false)},'Готово'))),
+      h('button',{className:'send',disabled:saving,onClick:saveKnowledge},saving?'Сохраняю…':'Сохранить'))),
     h('div',{className:'shade',onClick:()=>setOpen(false)}),
     h('main',{className:'main'},
       h('header',null,h('button',{className:'menu','aria-label':'Меню',onClick:()=>setOpen(true)},'☰'),h(Logo,{s:32}),'KrutoyGPT'),
