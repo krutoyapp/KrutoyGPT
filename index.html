@@ -266,6 +266,23 @@ function App(){
       show(answer);
       // если сами не знаем и включена «Википедия»
       if(web&&answer.startsWith('Я ещё не знаю')){
+        // сначала весь интернет (Tavily), если на этом устройстве есть ключ
+        let key='';try{key=localStorage.getItem('krutoygpt-tavily')||''}catch(e){}
+        if(key){
+          show('Ищу в интернете…');
+          try{
+            const r=await fetch('https://api.tavily.com/search',{method:'POST',
+              headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+              body:JSON.stringify({query:q,max_results:3})});
+            if(!r.ok)throw new Error(r.status);
+            const list=(await r.json()).results||[];
+            if(list.length){
+              const content='🌐 Нашёл в интернете:\n\n'+list.map(x=>'• '+x.title+': '+(x.content||'').slice(0,300)+'…').join('\n\n');
+              edit(id,c=>({...c,msgs:[...history,{role:'assistant',content,sources:list.map(x=>({title:x.title,url:x.url}))}]}));
+              setBusy(false);return;
+            }
+          }catch(e){alert('Поиск Tavily не сработал ('+e.message+'). Посмотрю в Википедии.')}
+        }
         show('Ищу в Википедии…');
         try{
           const skip=['что','такое','такой','такая','кто','где','расскажи','про','о','об'];
@@ -306,6 +323,10 @@ function App(){
   return h('div',{className:'app'+(open?' open':'')},
     h('nav',{className:'side'},
       h('button',{className:'new',onClick:add},'+ Новый чат'),
+      h('button',{className:'chip',onClick:()=>{
+        const k=window.prompt('Вставь ключ Tavily (пустое поле удалит ключ)');
+        if(k!==null)try{localStorage.setItem('krutoygpt-tavily',k.trim())}catch(e){}
+      }},'🔑 Ключ поиска'),
       canTeach&&h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
       h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
         h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
@@ -338,7 +359,7 @@ function App(){
         h('div',{className:'tools'},
           !mine&&limits.images&&h('label',{className:'chip',style:{padding:'8px 12px',borderRadius:10,cursor:'pointer'}},photo?'Фото выбрано ✓':'📷 Фото',
             h('input',{type:'file',accept:'image/*',hidden:true,onChange:e=>{setPhoto(e.target.files[0]||null);e.target.value=''}})),
-          h('button',{className:'chip'+(web?' on':''),'aria-pressed':web,onClick:()=>setWeb(!web)},'📖 Википедия'),
+          h('button',{className:'chip'+(web?' on':''),'aria-pressed':web,onClick:()=>setWeb(!web)},'🌐 Поиск'),
           busy?h('button',{className:'send',onClick:()=>stop.current&&stop.current.abort()},'Стоп'):
             h('button',{className:'send',disabled:(!ai&&!mine)||(!text.trim()&&!photo),onClick:send},'Отправить')))));
 }
