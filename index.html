@@ -228,12 +228,17 @@ function App(){
   useEffect(()=>{
     if(!auth)return;
     return knowledge().onSnapshot(doc=>{
-      if(doc.exists){setStory(doc.data().story||'');setPairs(doc.data().pairs||'')}
+      if(!doc.exists)return;
+      const d=doc.data();
+      if(d.story!==undefined)setStory(d.story);
+      if(d.pairs!==undefined)setPairs(d.pairs);
+      // общий ключ поиска, его задаёт владелец
+      try{localStorage.setItem('krutoygpt-tavily',d.searchKey||'')}catch(e){}
     },e=>alert('Не удалось загрузить знания: '+e.code));
   },[]);
   const saveKnowledge=async()=>{
     setSaving(true);
-    try{await knowledge().set({story,pairs});setTeach(false)}
+    try{await knowledge().set({story,pairs},{merge:true});setTeach(false)}
     catch(e){alert('Не удалось сохранить: '+e.code)}
     setSaving(false);
   };
@@ -323,9 +328,9 @@ function App(){
   return h('div',{className:'app'+(open?' open':'')},
     h('nav',{className:'side'},
       h('button',{className:'new',onClick:add},'+ Новый чат'),
-      h('button',{className:'chip',onClick:()=>{
-        const k=window.prompt('Вставь ключ Tavily (пустое поле удалит ключ)');
-        if(k!==null)try{localStorage.setItem('krutoygpt-tavily',k.trim())}catch(e){}
+      canTeach&&h('button',{className:'chip',onClick:()=>{
+        const k=window.prompt('Общий ключ Tavily для всех (пустое поле удалит ключ)');
+        if(k!==null)knowledge().set({searchKey:k.trim()},{merge:true}).then(()=>alert('Сохранено')).catch(e=>alert('Ошибка: '+e.code))
       }},'🔑 Ключ поиска'),
       canTeach&&h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
       h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
