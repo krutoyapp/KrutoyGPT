@@ -227,6 +227,16 @@ function findSentence(q,text){
 const OWNER='yQDSmndVTweRcXi4lZL1daFEybu1'; // только этот аккаунт может обучать
 const knowledge=()=>firebase.firestore().doc('knowledge/main');
 
+// ЛИМИТЫ: меняй числа здесь
+const PER_DAY=20, OWNER_PER_DAY=40, PAUSE_SEC=10;
+const usage=()=>{
+  const uid=auth&&auth.currentUser?auth.currentUser.uid:'guest';
+  const key='krutoygpt-use-'+uid, day=new Date().toDateString();
+  let u={day,n:0,last:0};
+  try{const v=JSON.parse(localStorage.getItem(key));if(v&&v.day===day)u=v}catch(e){}
+  return{key,u,max:uid===OWNER?OWNER_PER_DAY:PER_DAY};
+};
+
 function App(){
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
   const [saving,setSaving]=useState(false);
@@ -290,6 +300,13 @@ function App(){
       const show=content=>edit(id,c=>({...c,title:c.msgs.length?c.title:q.slice(0,32),msgs:[...history,{role:'assistant',content}]}));
       // умный ответ большой модели (Groq); если не вышло, отвечает своя сеть
       let llm='';try{llm=localStorage.getItem('krutoygpt-groq')||''}catch(e){}
+      if(llm){
+        const {key,u,max}=usage();
+        const wait=Math.ceil((u.last+PAUSE_SEC*1000-Date.now())/1000);
+        if(u.n>=max){llm='';alert('Умные ответы на сегодня закончились ('+max+'). Отвечу своей сетью.')}
+        else if(wait>0){show('Подожди '+wait+' сек. и нажми «Ответить заново».');setBusy(false);return}
+        else{u.n++;u.last=Date.now();try{localStorage.setItem(key,JSON.stringify(u))}catch(e){}}
+      }
       if(llm){
         show('Думаю…');
         stop.current=new AbortController();
@@ -418,7 +435,7 @@ function App(){
       h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
         h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
         h('button',{'aria-label':'Удалить чат',disabled:busy,onClick:()=>remove(c.id)},'✕')))),
-      h('div',{className:'small'},'История хранится в этом браузере')),
+      h('div',{className:'small'},'Умных ответов сегодня осталось: '+Math.max(0,usage().max-usage().u.n))),
     teach&&h('div',{className:'panel'},h('div',{className:'col'},
       h('h2',null,'Обучение'),
       h('p',null,'Характер KrutoyGPT (имя, стиль, шутки):'),
