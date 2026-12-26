@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
-<!-- версия 2 -->
+<!-- версия 3 -->
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="KrutoyGPT">
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -228,6 +230,7 @@ const knowledge=()=>firebase.firestore().doc('knowledge/main');
 function App(){
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
   const [saving,setSaving]=useState(false);
+  const [persona,setPersona]=useState('');
   const net=useRef(null);
   const [story,setStory]=useState(()=>{try{return localStorage.getItem('krutoygpt-story')||''}catch(e){return''}});
   useEffect(()=>{try{localStorage.setItem('krutoygpt-story',story)}catch(e){}},[story]);
@@ -253,13 +256,14 @@ function App(){
       const d=doc.data();
       if(d.story!==undefined)setStory(d.story);
       if(d.pairs!==undefined)setPairs(d.pairs);
+      if(d.persona!==undefined)setPersona(d.persona);
       // общий ключ поиска, его задаёт владелец
       try{localStorage.setItem('krutoygpt-tavily',d.searchKey||'');localStorage.setItem('krutoygpt-groq',d.llmKey||'')}catch(e){}
     },e=>alert('Не удалось загрузить знания: '+e.code));
   },[]);
   const saveKnowledge=async()=>{
     setSaving(true);
-    try{await knowledge().set({story,pairs},{merge:true});setTeach(false)}
+    try{await knowledge().set({story,pairs,persona},{merge:true});setTeach(false)}
     catch(e){alert('Не удалось сохранить: '+e.code)}
     setSaving(false);
   };
@@ -271,15 +275,16 @@ function App(){
   const add=()=>{const c=fresh();setChats(a=>[c,...a]);setCur(c.id);setOpen(false)};
   const remove=id=>{let rest=chats.filter(c=>c.id!==id);if(!rest.length)rest=[fresh()];setChats(rest);if(id===cur)setCur(rest[0].id)};
 
-  async function send(){
-    const q=text.trim()||(photo?'Что на этом фото?':'');
+  async function send(again){
+    const redo=typeof again==='string';
+    const q=redo?again:text.trim()||(photo?'Что на этом фото?':'');
     if(!q||busy||(!ai&&!mine))return;
     const id=chat.id, file=photo;
-    setBusy(true);setText('');setPhoto(null);
+    setBusy(true);if(!redo){setText('');setPhoto(null)}
     let pic=null;
     if(file){try{pic=await thumb(file);photos.current[id]=file}catch(e){}}
     const user={role:'user',content:q,pic};
-    const history=[...chat.msgs,user];
+    const history=[...(redo?chat.msgs.slice(0,-2):chat.msgs),user];
     if(mine){
       let answer=askNet(q,pairs);
       const show=content=>edit(id,c=>({...c,title:c.msgs.length?c.title:q.slice(0,32),msgs:[...history,{role:'assistant',content}]}));
@@ -296,7 +301,7 @@ function App(){
           notes=(story.match(/[^.!?\n]+[.!?]*/g)||[]).filter(x=>stems.some(k=>x.toLowerCase().includes(k))).join(' ').slice(0,4000);
         }
         let found=[];
-        const base='Ты KrutoyGPT, дружелюбный помощник. Отвечай на русском, понятно и по делу. Сначала опирайся на ЗНАНИЯ. Код пиши в блоках ```.\n\nЗНАНИЯ:\n'+pairs.slice(0,1500)+'\n'+notes;
+        const base='Ты KrutoyGPT, дружелюбный помощник. Отвечай на русском, понятно и по делу. Сначала опирайся на ЗНАНИЯ. Код пиши в блоках ```.'+(persona?'\n\nТВОЙ ХАРАКТЕР:\n'+persona.slice(0,800):'')+'\n\nЗНАНИЯ:\n'+pairs.slice(0,1500)+'\n'+notes;
         const askModel=async system=>{
           const messages=[{role:'system',content:system},...history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1200)}))];
           const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,
@@ -416,6 +421,8 @@ function App(){
       h('div',{className:'small'},'История хранится в этом браузере')),
     teach&&h('div',{className:'panel'},h('div',{className:'col'},
       h('h2',null,'Обучение'),
+      h('p',null,'Характер KrutoyGPT (имя, стиль, шутки):'),
+      h('textarea',{rows:3,value:persona,placeholder:'Например: отвечай весело и коротко, иногда шути','aria-label':'Характер',onChange:e=>setPersona(e.target.value)}),
       h('p',null,'Текст, на котором учиться:'),
       h('textarea',{rows:12,value:story,'aria-label':'Текст для обучения',onChange:e=>setStory(e.target.value)}),
       h('p',null,'Вопросы и ответы, по одному на строке: вопрос = ответ'),
@@ -432,7 +439,8 @@ function App(){
           m.pic&&h('img',{src:m.pic,alt:'Фото'}),
           h(Text,{t:m.content,rich:m.role==='assistant'}),
           (m.sources||[]).filter(s=>/^https?:/.test(s.url)).map(s=>h('a',{key:s.url,href:s.url,target:'_blank',rel:'noopener'},s.title||s.url)),
-          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content})))),
+          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content}),
+            i===chat.msgs.length-1&&i>0&&!busy&&h('button',{className:'small',onClick:()=>send(chat.msgs[i-1].content)},'↻ Ответить заново')))),
         h('div',{ref:end}))),
       h('div',{className:'box'},
         h('textarea',{rows:2,value:text,placeholder:'Напиши сообщение…','aria-label':'Сообщение',
