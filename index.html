@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
-<!-- версия 6 -->
+<!-- версия 7 -->
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="KrutoyGPT">
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
@@ -299,7 +299,34 @@ function Limit(){
       h('div',{style:{width:left+'%',height:'100%',background:color,transition:'width .3s'}})));
 }
 
+// оценки ответов: сохраняются в базе, читает их только владелец
+function Rate({q,a}){
+  const [done,setDone]=useState(false);
+  const send=good=>{
+    if(!good&&!window.confirm('Отправить этот вопрос и ответ владельцу, чтобы он исправил?'))return;
+    firebase.firestore().collection('feedback').add({uid:auth.currentUser.uid,good,time:Date.now(),
+      q:(q||'').slice(0,1000),a:a.slice(0,2000)}).then(()=>setDone(true)).catch(e=>alert('Не отправилось: '+e.code));
+  };
+  if(done)return h('span',{className:'small'},'Спасибо!');
+  return h(React.Fragment,null,
+    h('button',{className:'small','aria-label':'Хороший ответ',onClick:()=>send(true)},'👍'),
+    h('button',{className:'small','aria-label':'Плохой ответ',onClick:()=>send(false)},'👎'));
+}
+function Reviews(){
+  const [list,setList]=useState([]);
+  useEffect(()=>firebase.firestore().collection('feedback').orderBy('time','desc').limit(100)
+    .onSnapshot(r=>setList(r.docs),e=>console.log(e.code)),[]);
+  const items=list.map(d=>({ref:d.ref,...d.data()}));
+  const bad=items.filter(x=>!x.good);
+  return h('div',null,
+    h('h3',null,'Оценки: 👍 '+(items.length-bad.length)+', 👎 '+bad.length),
+    bad.map(x=>h('div',{key:x.ref.id,className:'msg',style:{borderBottom:'1px solid var(--line)'}},
+      'Вопрос: '+x.q+'\nОтвет: '+x.a,
+      h('button',{className:'chip',style:{display:'block'},onClick:()=>x.ref.delete()},'Исправил, убрать'))));
+}
+
 function App(){
+  const [find,setFind]=useState('');
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
   const [saving,setSaving]=useState(false);
   const [persona,setPersona]=useState('');
@@ -521,8 +548,14 @@ function App(){
         if(k!==null)knowledge().set({searchKey:k.trim()},{merge:true}).then(()=>alert('Сохранено')).catch(e=>alert('Ошибка: '+e.code))
       }},'🔑 Ключ поиска'),
       canTeach&&h('button',{className:'chip',onClick:()=>{setTeach(true);setOpen(false)}},'📚 Обучение'),
-      h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
+      h('input',{value:find,placeholder:'Поиск по чатам','aria-label':'Поиск по чатам',onChange:e=>setFind(e.target.value),
+        style:{font:'inherit',padding:'8px 12px',borderRadius:10,border:'1px solid var(--line)'}}),
+      h('div',{className:'list'},chats.filter(c=>(c.title+' '+c.msgs.map(m=>m.content).join(' ')).toLowerCase().includes(find.trim().toLowerCase())).map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
         h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
+        h('button',{'aria-label':'Переименовать чат',disabled:busy,onClick:()=>{
+          const t=window.prompt('Новое название',c.title);
+          if(t&&t.trim())edit(c.id,x=>({...x,title:t.trim().slice(0,60)}));
+        }},'✎'),
         h('button',{'aria-label':'Удалить чат',disabled:busy,onClick:()=>remove(c.id)},'✕')))),
       h(Limit)),
     teach&&h('div',{className:'panel'},h('div',{className:'col'},
@@ -533,6 +566,7 @@ function App(){
       h('textarea',{rows:12,value:story,'aria-label':'Текст для обучения',onChange:e=>setStory(e.target.value)}),
       h('p',null,'Вопросы и ответы, по одному на строке: вопрос = ответ'),
       h('textarea',{rows:6,value:pairs,'aria-label':'Вопросы и ответы',onChange:e=>setPairs(e.target.value)}),
+      auth&&h(Reviews),
       h('button',{className:'send',disabled:saving,onClick:saveKnowledge},saving?'Сохраняю…':'Сохранить'))),
     h('div',{className:'shade',onClick:()=>setOpen(false)}),
     h('main',{className:'main'},
@@ -545,7 +579,7 @@ function App(){
           m.pic&&h('img',{src:m.pic,alt:'Фото'}),
           h(Text,{t:m.content,rich:m.role==='assistant'}),
           (m.sources||[]).filter(s=>/^https?:/.test(s.url)).map(s=>h('a',{key:s.url,href:s.url,target:'_blank',rel:'noopener'},s.title||s.url)),
-          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content}),h(Speak,{text:m.content}),
+          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content}),h(Speak,{text:m.content}),auth&&h(Rate,{key:chat.id+i+m.content.length,q:(chat.msgs[i-1]||{}).content,a:m.content}),
             i===chat.msgs.length-1&&i>0&&!busy&&h('button',{className:'small',onClick:()=>send(chat.msgs[i-1].content)},'↻ Ответить заново')))),
         h('div',{ref:end}))),
       h('div',{className:'box'},
@@ -580,6 +614,11 @@ function Gate(){
     field('password',pass,setPass,'Пароль (от 6 символов)'),
     h('button',{className:'send',onClick:()=>run('signInWithEmailAndPassword')},'Войти'),
     h('button',{onClick:()=>run('createUserWithEmailAndPassword')},'Регистрация'),
+    h('button',{onClick:()=>{
+      if(!mail.trim()){setErr('Сначала напиши свою почту.');return}
+      auth.sendPasswordResetEmail(mail.trim()).then(()=>setErr('Если эта почта зарегистрирована, письмо отправлено. Проверь и «Спам».'))
+        .catch(e=>setErr(ERRORS[e.code]||'Ошибка: '+e.code));
+    }},'Забыли пароль?'),
     h('p',null,err));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(Gate));
