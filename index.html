@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
-<!-- версия 3 -->
+<!-- версия 4 -->
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="KrutoyGPT">
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
@@ -58,6 +58,11 @@ textarea{width:100%;border:0;outline:0;resize:none;font:inherit;padding:6px 10px
 .open .shade{display:block;position:fixed;inset:0;background:#0004;z-index:2}
 .menu{display:block}
 }
+
+:root[data-theme="dark"]{color-scheme:dark;--bg:#14131f;--side:#1d1c2b;--ink:#ecebf7;--mute:#a09eb8;--line:#34324a;--a:#6b5cff}
+:root[data-theme="dark"] :is(.row.on,.msg.user,.chip.on,.md code){background:#302d55}
+:root[data-theme="dark"] a{color:#a9a0ff}
+:root[data-theme="dark"] input{background:#1d1c2b;color:#ecebf7}
 </style>
 </head>
 <body>
@@ -81,7 +86,7 @@ const firebaseConfig = {
 </script>
 <script>
 const {useState,useEffect,useRef}=React, h=React.createElement;
-const KEY='krutoygpt-chats';
+let KEY='krutoygpt-chats';
 const fresh=()=>({id:Date.now()+'',title:'Новый чат',msgs:[]});
 const load=()=>{try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.length)return d}catch(e){}return[fresh()]};
 const RULES='Ты KrutoyGPT — дружелюбный ИИ-помощник на основе Claude. Отвечай на языке пользователя, понятно и по делу. Код пиши в блоках ```.';
@@ -121,10 +126,10 @@ const Text=({t,rich})=>t.split('```').map((p,i)=>{
   return h('div',{key:i},h('pre',null,code),h(Copy,{text:code}));
 });
 
-function thumb(file){
+function thumb(file,max=320){
   return new Promise((ok,no)=>{
     const img=new Image(),url=URL.createObjectURL(file);
-    img.onload=()=>{const k=Math.min(1,320/img.width),c=document.createElement('canvas');
+    img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');
       c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
       URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',.7))};
     img.onerror=no;img.src=url;
@@ -237,6 +242,9 @@ const usage=()=>{
   return{key,u,max:uid===OWNER?OWNER_PER_DAY:PER_DAY};
 };
 
+const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem('krutoygpt-theme',t)}catch(e){}};
+try{document.documentElement.dataset.theme=localStorage.getItem('krutoygpt-theme')||'light'}catch(e){}
+
 function App(){
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
   const [saving,setSaving]=useState(false);
@@ -248,7 +256,13 @@ function App(){
   const [teach,setTeach]=useState(false);
   const [pairs,setPairs]=useState(()=>{try{return localStorage.getItem('krutoygpt-pairs')??PAIRS}catch(e){return PAIRS}});
   useEffect(()=>{try{localStorage.setItem('krutoygpt-pairs',pairs)}catch(e){}},[pairs]);
-  const [chats,setChats]=useState(load);
+  const [chats,setChats]=useState(()=>{
+    const uid=auth&&auth.currentUser&&auth.currentUser.uid;
+    KEY='krutoygpt-chats'+(uid?'-'+uid:'');
+    // старые общие чаты достаются только владельцу
+    try{if(uid===OWNER&&!localStorage.getItem(KEY)){const old=localStorage.getItem('krutoygpt-chats');if(old)localStorage.setItem(KEY,old)}}catch(e){}
+    return load();
+  });
   const [cur,setCur]=useState(()=>chats[0].id);
   const [text,setText]=useState('');
   const [photo,setPhoto]=useState(null);
@@ -289,7 +303,7 @@ function App(){
     const redo=typeof again==='string';
     const q=redo?again:text.trim()||(photo?'Что на этом фото?':'');
     if(!q||busy||(!ai&&!mine))return;
-    const id=chat.id, file=photo;
+    const id=chat.id, file=redo?null:photo;
     setBusy(true);if(!redo){setText('');setPhoto(null)}
     let pic=null;
     if(file){try{pic=await thumb(file);photos.current[id]=file}catch(e){}}
@@ -319,13 +333,32 @@ function App(){
         }
         let found=[];
         const base='Ты KrutoyGPT, дружелюбный помощник. Отвечай на русском, понятно и по делу. Сначала опирайся на ЗНАНИЯ. Код пиши в блоках ```.'+(persona?'\n\nТВОЙ ХАРАКТЕР:\n'+persona.slice(0,800):'')+'\n\nЗНАНИЯ:\n'+pairs.slice(0,1500)+'\n'+notes;
-        const askModel=async system=>{
+        const img=file?await thumb(file,1024).catch(()=>null):null;
+        const askModel=async(system,picture)=>{
           const messages=[{role:'system',content:system},...history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1200)}))];
+          if(picture)messages[messages.length-1].content=[{type:'text',text:q},{type:'image_url',image_url:{url:picture}}];
           const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,
             headers:{'Content-Type':'application/json',Authorization:'Bearer '+llm},
-            body:JSON.stringify({model:'openai/gpt-oss-120b',messages,reasoning_effort:'low',max_completion_tokens:1200})});
+            body:JSON.stringify({model:picture?'qwen/qwen3.8-27b':'openai/gpt-oss-120b',messages,stream:true,max_completion_tokens:picture?2000:1200,
+              ...(picture?{}:{reasoning_effort:'low'})})});
           if(!r.ok)throw new Error(r.status===429?'кончился лимит':r.status===401?'неверный ключ':'ошибка '+r.status);
-          return (await r.json()).choices[0].message.content;
+          const reader=r.body.getReader(), decoder=new TextDecoder();
+          let buffer='', all='', last=0;
+          const clean=()=>all.replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trimStart();
+          for(;;){
+            const {done,value}=await reader.read();
+            if(done)break;
+            buffer+=decoder.decode(value,{stream:true});
+            const lines=buffer.split('\n');buffer=lines.pop();
+            for(const line of lines){
+              if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
+              try{all+=JSON.parse(line.slice(5)).choices[0]?.delta?.content||''}catch(e){}
+            }
+            const text=clean();
+            if(text&&!text.startsWith('[')&&Date.now()-last>80){last=Date.now();show(text)}
+          }
+          if(!clean())throw new Error('пустой ответ');
+          return clean();
         };
         const searchWeb=async query=>{
           let tav='';try{tav=localStorage.getItem('krutoygpt-tavily')||''}catch(e){}
@@ -341,8 +374,8 @@ function App(){
           }catch(e){if(e.name==='AbortError')throw e;return[]}
         };
         try{
-          let content=await askModel(base+'\n\nЕсли ты точно знаешь ответ, отвечай сразу. Если не знаешь, не уверен или нужны свежие данные (новости, цены, погода, даты), напиши только одну строку: [ПОИСК] поисковый запрос');
-          const need=content.match(/\[ПОИСК\]\s*(.*)/);
+          let content=await askModel(img?base:base+'\n\nЕсли ты точно знаешь ответ, отвечай сразу. Если не знаешь, не уверен или нужны свежие данные (новости, цены, погода, даты), напиши только одну строку: [ПОИСК] поисковый запрос',img);
+          const need=!img&&content.match(/\[ПОИСК\]\s*(.*)/);
           if(need){
             show('Ищу в интернете…');
             found=await searchWeb(need[1].trim()||q);
@@ -357,6 +390,7 @@ function App(){
           alert('Умный ответ не получился ('+e.message+'). Отвечу своей сетью.');
         }
       }
+      if(file){show('Чтобы понять фото, нужен ключ ИИ и свободный лимит.');setBusy(false);return}
       if(story.trim()&&answer.startsWith('Я ещё не знаю')){
         try{
           const found=findSentence(q,story);
@@ -423,6 +457,7 @@ function App(){
   return h('div',{className:'app'+(open?' open':'')},
     h('nav',{className:'side'},
       h('button',{className:'new',onClick:add},'+ Новый чат'),
+      h('button',{className:'chip',onClick:()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')},'🌓 Тема'),
       canTeach&&h('button',{className:'chip',onClick:()=>{
         const k=window.prompt('Общий ключ Groq для всех (пустое поле удалит ключ)');
         if(k!==null)knowledge().set({llmKey:k.trim()},{merge:true}).then(()=>alert('Сохранено')).catch(e=>alert('Ошибка: '+e.code))
@@ -464,7 +499,7 @@ function App(){
           onChange:e=>setText(e.target.value),
           onKeyDown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}),
         h('div',{className:'tools'},
-          !mine&&limits.images&&h('label',{className:'chip',style:{padding:'8px 12px',borderRadius:10,cursor:'pointer'}},photo?'Фото выбрано ✓':'📷 Фото',
+          h('label',{className:'chip',style:{padding:'8px 12px',borderRadius:10,cursor:'pointer'}},photo?'Фото выбрано ✓':'📷 Фото',
             h('input',{type:'file',accept:'image/*',hidden:true,onChange:e=>{setPhoto(e.target.files[0]||null);e.target.value=''}})),
           busy?h('button',{className:'send',onClick:()=>stop.current&&stop.current.abort()},'Стоп'):
             h('button',{className:'send',disabled:(!ai&&!mine)||(!text.trim()&&!photo),onClick:send},'Отправить')))));
@@ -480,7 +515,7 @@ function Gate(){
   if(!auth)return h(App); // пока config не вставлен, работаем без входа
   const run=name=>auth[name](mail.trim(),pass).then(()=>{setErr('');setPass('')}).catch(e=>setErr(ERRORS[e.code]||'Ошибка: '+e.code));
   if(user===undefined)return h('p',null,'Загрузка…');
-  if(user)return h(React.Fragment,null,h(App),
+  if(user)return h(React.Fragment,null,h(App,{key:user.uid}),
     h('button',{className:'chip',style:{position:'fixed',top:'calc(10px + env(safe-area-inset-top,0px))',right:10},onClick:()=>auth.signOut()},'Выйти'));
   const field=(type,value,set,label)=>h('input',{type,value,placeholder:label,'aria-label':label,onChange:e=>set(e.target.value),
     style:{display:'block',width:'100%',font:'inherit',padding:12,marginBottom:10,borderRadius:12,border:'1px solid #ccc'}});
