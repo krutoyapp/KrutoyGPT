@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
-<!-- версия 4 -->
+<!-- версия 5 -->
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="KrutoyGPT">
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
@@ -244,6 +244,49 @@ const usage=()=>{
 
 const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem('krutoygpt-theme',t)}catch(e){}};
 try{document.documentElement.dataset.theme=localStorage.getItem('krutoygpt-theme')||'light'}catch(e){}
+
+// голосовой ввод: записываем с микрофона и переводим в текст через Whisper в Groq
+function Mic({onText}){
+  const [state,setState]=useState('idle');
+  const rec=useRef(null);
+  const toggle=async()=>{
+    if(state==='rec'){rec.current.stop();return}
+    let key='';try{key=localStorage.getItem('krutoygpt-groq')||''}catch(e){}
+    if(!key){alert('Для голоса нужен ключ ИИ.');return}
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const r=new MediaRecorder(stream), parts=[];
+      const timer=setTimeout(()=>{if(r.state==='recording')r.stop()},60000); // не дольше минуты
+      r.ondataavailable=e=>parts.push(e.data);
+      r.onstop=async()=>{
+        clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());setState('wait');
+        try{
+          const form=new FormData();
+          form.append('file',new Blob(parts,{type:r.mimeType}),'voice.'+(r.mimeType.includes('mp4')?'mp4':'webm'));
+          form.append('model','whisper-large-v3');form.append('language','ru');
+          const res=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:form});
+          if(!res.ok)throw new Error(res.status);
+          onText((await res.json()).text.trim());
+        }catch(e){alert('Не получилось распознать голос: '+e.message)}
+        setState('idle');
+      };
+      rec.current=r;r.start();setState('rec');
+    }catch(e){alert('Разреши сайту доступ к микрофону.')}
+  };
+  return h('button',{className:'chip'+(state==='rec'?' on':''),disabled:state==='wait',onClick:toggle},
+    state==='rec'?'⏹ Готово':state==='wait'?'Распознаю…':'🎤 Голос');
+}
+
+// озвучка ответа голосом самого устройства (бесплатно)
+function Speak({text}){
+  const speak=()=>{
+    const synth=window.speechSynthesis;
+    if(synth.speaking){synth.cancel();return}
+    const u=new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g,' код ').replace(/https?:\S+/g,'').replace(/[*#`_|>]/g,''));
+    u.lang='ru-RU';synth.speak(u);
+  };
+  return window.speechSynthesis?h('button',{className:'small',onClick:speak},'🔊 Озвучить'):null;
+}
 
 function App(){
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
@@ -491,7 +534,7 @@ function App(){
           m.pic&&h('img',{src:m.pic,alt:'Фото'}),
           h(Text,{t:m.content,rich:m.role==='assistant'}),
           (m.sources||[]).filter(s=>/^https?:/.test(s.url)).map(s=>h('a',{key:s.url,href:s.url,target:'_blank',rel:'noopener'},s.title||s.url)),
-          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content}),
+          m.role==='assistant'&&h('div',null,h(Copy,{text:m.content}),h(Speak,{text:m.content}),
             i===chat.msgs.length-1&&i>0&&!busy&&h('button',{className:'small',onClick:()=>send(chat.msgs[i-1].content)},'↻ Ответить заново')))),
         h('div',{ref:end}))),
       h('div',{className:'box'},
@@ -499,6 +542,7 @@ function App(){
           onChange:e=>setText(e.target.value),
           onKeyDown:e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}),
         h('div',{className:'tools'},
+          h(Mic,{onText:t=>setText(old=>(old?old+' ':'')+t)}),
           h('label',{className:'chip',style:{padding:'8px 12px',borderRadius:10,cursor:'pointer'}},photo?'Фото выбрано ✓':'📷 Фото',
             h('input',{type:'file',accept:'image/*',hidden:true,onChange:e=>{setPhoto(e.target.files[0]||null);e.target.value=''}})),
           busy?h('button',{className:'send',onClick:()=>stop.current&&stop.current.abort()},'Стоп'):
