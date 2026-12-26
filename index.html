@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
-<!-- версия 5 -->
+<!-- версия 6 -->
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="KrutoyGPT">
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
@@ -288,6 +288,17 @@ function Speak({text}){
   return window.speechSynthesis?h('button',{className:'small',onClick:speak},'🔊 Озвучить'):null;
 }
 
+// полоска: сколько умных ответов осталось на сегодня
+function Limit(){
+  const {u,max}=usage();
+  const left=Math.max(0,Math.round((max-u.n)/max*100));
+  const color=left>50?'#22a559':left>20?'#e8a200':'#e5484d';
+  return h('div',{className:'small'},'Лимит на сегодня: '+left+'%',
+    h('div',{role:'progressbar','aria-valuenow':left,'aria-valuemin':0,'aria-valuemax':100,
+      style:{height:8,borderRadius:4,background:'var(--line)',overflow:'hidden',marginTop:4}},
+      h('div',{style:{width:left+'%',height:'100%',background:color,transition:'width .3s'}})));
+}
+
 function App(){
   const canTeach=!!(auth&&auth.currentUser&&auth.currentUser.uid===OWNER);
   const [saving,setSaving]=useState(false);
@@ -513,7 +524,7 @@ function App(){
       h('div',{className:'list'},chats.map(c=>h('div',{key:c.id,className:'row'+(c.id===chat.id?' on':'')},
         h('button',{onClick:()=>{setCur(c.id);setOpen(false)}},c.title),
         h('button',{'aria-label':'Удалить чат',disabled:busy,onClick:()=>remove(c.id)},'✕')))),
-      h('div',{className:'small'},'Умных ответов сегодня осталось: '+Math.max(0,usage().max-usage().u.n))),
+      h(Limit)),
     teach&&h('div',{className:'panel'},h('div',{className:'col'},
       h('h2',null,'Обучение'),
       h('p',null,'Характер KrutoyGPT (имя, стиль, шутки):'),
