@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KrutoyGPT</title>
+<!-- версия 2 -->
 <meta name="claude:search" content="KrutoyGPT — чат с ИИ в стиле ChatGPT на русском языке. Можно задавать вопросы, прикреплять фото, получать помощь с кодом, включать поиск в интернете и хранить историю чатов.">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -99,9 +100,19 @@ function Copy({text}){
 }
 
 // оформление ответа: сначала Markdown, потом очистка от опасного HTML
-const md=p=>DOMPurify.sanitize(marked.parse(p,{breaks:true}),{FORBID_TAGS:['img','style','form','input']});
+// простое оформление без библиотек: сначала обезвреживаем HTML, потом заменяем значки
+const simple=p=>p.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/^\s*#{1,6}\s+(.+)$/gm,'<b>$1</b>')
+  .replace(/^(\s*)[-*]\s+/gm,'$1• ')
+  .replace(/\*\*([^\n]+?)\*\*/g,'<b>$1</b>')
+  .replace(/\*([^*\n]+)\*/g,'<i>$1</i>')
+  .replace(/`([^`\n]+)`/g,'<code>$1</code>')
+  .replace(/\n/g,'<br>');
+const md=p=>window.marked&&window.DOMPurify
+  ?DOMPurify.sanitize(marked.parse(p,{breaks:true}),{FORBID_TAGS:['img','style','form','input']})
+  :simple(p);
 const Text=({t,rich})=>t.split('```').map((p,i)=>{
-  if(i%2===0)return rich&&window.marked&&window.DOMPurify
+  if(i%2===0)return rich
     ?h('div',{key:i,className:'md',dangerouslySetInnerHTML:{__html:md(p)}})
     :h('span',{key:i},p);
   const code=p.replace(/^[\w+#-]*\n/,'');
